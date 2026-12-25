@@ -190,7 +190,7 @@ export default function Building({ midnight, waking }) {
         </div>
       </div>
 
-      <NowPlaying />
+      <NowPlaying away={stop !== 0 && looking !== 'record'} />
       {looking && <button type="button" className="btn leave" onClick={() => world.current?.lookAt(null)}>Step back</button>}
 
       {/* The toys, for keyboards and screen readers. Appears on focus. */}

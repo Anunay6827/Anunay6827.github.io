@@ -81,6 +81,7 @@ export const records = [
   { title: 'Rooftop Laundry', color: '#f8e6dc', tune: 'rooftop' },
   { title: 'Insert Coin', color: '#5fd3a4', tune: 'coin' },
   { title: 'Past Midnight', color: '#6f8bff', tune: 'midnight' },
+  { title: 'Made for You', color: '#ffb547', live: true }, // composed on the spot, learns from Keep and Skip
 ]
 
 export const contact = {

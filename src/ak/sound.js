@@ -1,5 +1,7 @@
 import { records } from '../content.js'
 import { fromPublic } from '../fromPublic.js'
+import { BARS, band, compose, desk } from './composer.js'
+import { Taste } from './taste.js'
 import mewUrl from './assets/mew.mp3'
 import rooftopUrl from './assets/rooftop.mp3'
 import coinUrl from './assets/coin.mp3'
@@ -8,12 +10,13 @@ import midnightUrl from './assets/midnight.mp3'
 /*
   All sound on the building side. Nothing plays until someone clicks.
   Records with a `tune` loop one of the built-in tunes. Records with a `src`
-  play that audio file.
+  play that audio file. The `live` record is composed as it plays, to the taste
+  of whoever is listening (see taste.js and composer.js).
 */
 
 let ctx, master, music, analyser, bins, crackle
 const loaded = new Map()
-const state = { index: 0, playing: false, started: false, error: false }
+const state = { index: 0, playing: false, started: false, error: false, ai: null }
 let snapshot = { ...state }
 const listeners = new Set()
 const publish = (patch) => { Object.assign(state, patch); snapshot = { ...state }; listeners.forEach((f) => f()) }
@@ -89,10 +92,11 @@ const hz = (m) => 440 * 2 ** ((m - 69) / 12)
 
 // Recorded from the scores in tools/tunes.js. `len` is one loop in seconds; each
 // file runs a little longer, so the loop can start past the MP3's silent lead-in.
+// `like` describes the tune to the model that learns, in the terms of taste.js.
 const TUNES = {
-  rooftop: { url: rooftopUrl, len: 8 * 240 / 78 },
-  coin: { url: coinUrl, len: 8 * 240 / 142 },
-  midnight: { url: midnightUrl, len: 8 * 240 / 108 },
+  rooftop: { url: rooftopUrl, len: 8 * 240 / 78, like: { traits: [0.24, 0.5, 0.3, 0.4, 0.88, 0.3], lead: 0 } },
+  coin: { url: coinUrl, len: 8 * 240 / 142, like: { traits: [0.95, 0.95, 0.9, 0.8, 0, 0.9], lead: 1 } },
+  midnight: { url: midnightUrl, len: 8 * 240 / 108, like: { traits: [0.62, 0.25, 0.7, 0.75, 0.35, 0.5], lead: 0 } },
 }
 const LEAD = 0.1
 
@@ -118,18 +122,96 @@ function lift() {
   deck = null
 }
 
+/* ---------- the record that learns ---------- */
+
+const SAVED = 'ak-taste' // the visitor's choices, kept in their own browser only
+const AHEAD = 2.5 // seconds of music scheduled in advance
+const CARD_AFTER = 4 // seconds of the first tune before the AI introduces itself
+
+function remembered() {
+  try { return JSON.parse(localStorage.getItem(SAVED)) ?? [] } catch { return [] }
+}
+const live = { taste: null, tune: null, score: null, number: 0 }
+let kept = false // the tune playing now
+let introduced = false
+
+const taste = () => (live.taste ??= new Taste(remembered()))
+/** What the model is told about the record that is on, or nothing for songs it knows nothing about. */
+const current = () => (records[state.index].live ? live.tune : TUNES[records[state.index].tune]?.like)
+
+function writeOne() {
+  live.tune = taste().propose(live.tune)
+  live.score = compose(live.tune)
+  kept = false
+  live.number++
+}
+const report = () => (introduced && current() ? { composed: !!records[state.index].live, number: live.number, kept, beliefs: taste().beliefs() } : null)
+
+function judge(liked) {
+  taste().learn(current(), liked, records[state.index].tune)
+  try { localStorage.setItem(SAVED, JSON.stringify(live.taste.choices)) } catch { /* private window: just forget */ }
+}
+
+/** Plays the current tune bar by bar. It repeats until skipped, or moves on by itself a little after being kept. */
+function perform(mine) {
+  const { score } = live, { input, level } = desk(ctx, music), play = band(ctx, input, score)
+  const begin = ctx.currentTime + 0.35
+  let bar = 0, at = begin, leave = null, timer = null
+  const pump = () => {
+    while (at < ctx.currentTime + AHEAD) {
+      if (kept) leave ??= Math.ceil((bar + 3) / 8) * 8
+      if (bar === leave) {
+        clearInterval(timer)
+        timer = setTimeout(() => { if (mine === ticket) another() }, Math.max(0, at - ctx.currentTime) * 1000)
+        return
+      }
+      at = Math.max(at, ctx.currentTime + 0.05) // the tab was asleep
+      play(score.bars[bar % BARS], score, at)
+      at += score.length
+      bar++
+    }
+  }
+  timer = setInterval(pump, 400)
+  pump()
+  return {
+    heard: () => ctx.currentTime - begin,
+    stop: () => {
+      clearInterval(timer); clearTimeout(timer)
+      level.setTargetAtTime(0, ctx.currentTime, 0.05)
+      setTimeout(() => input.disconnect(), 500)
+    },
+  }
+}
+
+function another() { writeOne(); return drop(state.index) }
+
+/** A built-in tune that was kept plays to the end of its loop, then makes way for the next record. */
+function moveOn(mine) {
+  const { len } = TUNES[records[state.index].tune], left = len - deck.at()
+  setTimeout(() => { if (mine === ticket) player.next() }, (left < 8 ? left + len : left) * 1000)
+}
+
+/* ---------- the needle ---------- */
+
 async function drop(index, resumeAt = 0) {
   wake()
   lift()
   const mine = ticket, rec = records[index]
-  publish({ index, playing: true, started: true, error: false })
+  if (rec.live && !live.score) writeOne()
+  if (rec.live) introduced = true
+  state.index = index
+  publish({ playing: true, started: true, error: false, ai: report() })
+  if (!introduced) setTimeout(() => { if (mine === ticket) { introduced = true; publish({ ai: report() }) } }, CARD_AFTER * 1000)
   music.gain.cancelScheduledValues(ctx.currentTime)
   music.gain.setValueAtTime(1, ctx.currentTime)
   const dust = ctx.createBufferSource()
   dust.buffer = crackle; dust.loop = true; dust.connect(music); dust.start()
   deck = { stop: () => dust.stop(), at: () => resumeAt, slow: () => {} }
   try {
-    if (rec.src) {
+    if (rec.live) {
+      const take = perform(mine)
+      deck = { stop: () => { dust.stop(); take.stop() }, at: () => 0, slow: () => {}, heard: take.heard }
+    } else if (rec.src) {
       const el = new Audio(fromPublic(rec.src))
       const level = ctx.createGain()
       level.gain.value = rec.gain ?? 1
@@ -148,9 +230,11 @@ async function drop(index, resumeAt = 0) {
       s.start(begin, LEAD + (resumeAt % len))
       deck = {
         stop: () => { dust.stop(); s.stop() },
+        heard: () => ctx.currentTime - begin,
         at: () => (resumeAt + Math.max(0, ctx.currentTime - begin)) % len,
         slow: (t) => s.playbackRate.exponentialRampToValueAtTime(0.05, ctx.currentTime + t),
       }
+      if (kept) moveOn(mine)
       const after = records[(index + 1) % records.length].tune
       if (after) loadTune(after).catch(() => {}) // so the next record starts at once
     }
@@ -166,10 +250,32 @@ let heldAt = 0
 export const player = {
   subscribe: (f) => { listeners.add(f); return () => listeners.delete(f) },
   get: () => snapshot,
-  next: (dir = 1) => { heldAt = 0; return drop((state.index + dir + records.length) % records.length) },
+  next: (dir = 1) => { heldAt = 0; kept = false; live.score = null; return drop((state.index + dir + records.length) % records.length) },
   play: () => drop(state.index, heldAt),
   pause: () => { if (!state.playing) return; heldAt = deck?.at() ?? 0; lift(); publish({ playing: false }) },
   toggle: () => (state.playing ? player.pause() : player.play()),
+  /** Keep: more like this. The tune plays on for a bit, then the next one starts. */
+  keep: () => {
+    if (!state.ai || kept) return
+    judge(true)
+    kept = true
+    publish({ ai: report() })
+    if (!records[state.index].live && deck?.heard) moveOn(ticket)
+  },
+  /** Less like this. A tune that was kept, or barely started, is not held against it. */
+  skip: () => {
+    if (!state.ai) return
+    if (!kept && !(deck?.heard?.() < 1.5)) judge(false)
+    if (records[state.index].live) another()
+    else player.next()
+  },
+  forget: () => {
+    try { localStorage.removeItem(SAVED) } catch { /* nothing saved */ }
+    Object.assign(live, { taste: new Taste(), tune: null, score: null, number: 0 })
+    kept = false
+    if (records[state.index].live) { if (state.playing) { another(); return } writeOne() }
+    publish({ ai: report() })
+  },
   /** Midnight: the record drags to a halt. */
   windDown: () => {
     if (!state.playing || !deck) return

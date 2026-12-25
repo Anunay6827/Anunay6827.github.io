@@ -72,15 +72,39 @@ ul { list-style: none; }
 /* ---------- things to play with ---------- */
 .playing {
   position: fixed; z-index: 16; top: clamp(14px, 2.4vw, 30px); left: clamp(14px, 2.4vw, 30px);
-  display: flex; align-items: center; gap: 8px; padding: 5px; max-width: calc(100vw - 28px);
+  padding: 5px; max-width: calc(100vw - 28px);
   background: var(--paper); border: 2px solid var(--ink); border-radius: 14px; animation: rise 0.35s cubic-bezier(0.2, 1, 0.3, 1);
 }
-.playing button { width: 40px; height: 40px; flex: none; border: 0; border-radius: 9px; background: none; display: grid; place-items: center; }
-.playing button:first-child { background: var(--ink); color: var(--paper); }
-.playing button:last-child:hover { background: #f3e4df; }
+.playing .deck { display: flex; align-items: center; gap: 8px; }
+.playing .deck p { flex: 1; }
+.playing .deck button { width: 40px; height: 40px; flex: none; border: 0; border-radius: 9px; background: none; display: grid; place-items: center; }
+.playing .deck button:first-child { background: var(--ink); color: var(--paper); }
+.playing .deck .title { flex: 1; width: auto; min-width: 0; padding: 0 6px; display: flex; align-items: center; justify-content: flex-start; gap: 2px; font-size: 14px; background: none; }
+.playing .deck .title svg { width: 16px; height: 16px; flex: none; }
+.playing .deck .title:hover, .playing .deck button:last-child:hover { background: #f3e4df; }
 .playing svg { width: 20px; height: 20px; }
 .playing p { font-size: 14px; line-height: 1.25; min-width: 0; }
-.playing b, .playing span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.playing .deck b, .playing .deck span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.learner { width: 290px; max-width: 100%; padding: 8px 7px 6px; animation: rise 0.35s cubic-bezier(0.2, 1, 0.3, 1); }
+.learner > p { min-height: 2.5em; }
+.learner .row { gap: 6px; margin-top: 8px; }
+.learner .row button { min-height: 38px; padding: 0 13px; font-size: 14px; font-weight: 650; background: none; border: 2px solid var(--ink); border-radius: 9px; }
+.learner .row button:hover { background: #f3e4df; }
+.learner .row .keep { background: #ffb547; }
+.learner .row .keep[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.learner .row .keep:disabled { opacity: 0.5; cursor: default; }
+.learner .row .why { margin-left: auto; padding: 0 4px; border-color: transparent; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.learner .mind { margin-top: 10px; padding-top: 10px; border-top: 2px solid var(--ink); }
+.beliefs li { display: grid; grid-template-columns: 58px 1fr 58px; gap: 8px; align-items: center; font-size: 13px; line-height: 1.7; }
+.beliefs li > :first-child { text-align: right; }
+.beliefs i { position: relative; height: 10px; border-radius: 5px; background: #f3e4df; }
+.beliefs s, .beliefs b { position: absolute; transition: left 0.5s, right 0.5s; }
+.beliefs s { top: 0; bottom: 0; border-radius: 5px; background: #ffb547; }
+.beliefs b { top: -1px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--ink); }
+.mind p { margin-top: 8px; }
+.playing .mind p { font-size: 13px; }
+.mind p button { border: 0; background: none; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 
 .leave { position: fixed; z-index: 16; left: 50%; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px); margin-left: -60px; width: 120px; text-align: center; font-size: 15px; }
 .toys { position: fixed; z-index: 17; left: 50%; top: 14px; transform: translate(-50%, -200%); display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: var(--paper); border: 2px solid var(--ink); border-radius: 14px; }
